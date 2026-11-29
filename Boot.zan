@@ -1,0 +1,15 @@
+using System;
+using Gui;
+
+namespace Kit;
+
+// 启动约定：默认用 CPU 光栅后端。
+// 原因：2026-11-27 起 zan-lang 的 macOS 驱动默认走 GL，文字图集纹理在 GL 下加载失败（日志 "GLD_TEXTURE_INDEX_2D is unloadable"），
+// 所有文字消失。CPU 后端画面一致、性能对这些 2D 游戏足够。KIT_GPU=1 可强制回 GPU 以便复测驱动修复。
+public class Boot {
+    public static void Init(string app) {
+        if (Environment.GetEnvironmentVariable("KIT_GPU") != "1") { Canvas.SetBackend(0); }
+        Sfx.Init(app);
+        Sfx.StartMusic();
+    }
+}

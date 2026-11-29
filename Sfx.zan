@@ -1,0 +1,284 @@
+using System;
+using System.IO;
+using System.Media;
+using System.Collections.Generic;
+
+namespace Kit;
+
+// 程序化合成的音效与配乐：启动时生成 WAV 到临时目录再加载。零外部素材。
+public class Sfx {
+    const int Rate = 22050;
+    static bool ok;
+    static bool muted;
+    static AudioClip sTick;
+    static AudioClip sDeal;
+    static AudioClip sStamp;
+    static AudioClip sCoin;
+    static AudioClip sWin;
+    static AudioClip sLose;
+    static AudioClip sButton;
+    static AudioClip sBomb;
+    static AudioClip sMult;
+    static AudioClip sTotal;
+    static List<AudioClip> notes;
+    static AudioClip music;
+    static AudioVoice musicVoice;
+    static double musicGain = 0.32;
+    public static double sfxGain = 0.8;
+    static KRng rng;
+
+    public static void Init(string appName) {
+        if (Environment.GetEnvironmentVariable("KIT_MUTE") == "1" || Environment.GetEnvironmentVariable("ZFT_MUTE") == "1") { Sfx.muted = true; return; }
+        if (!Audio.Open()) { return; }
+        Sfx.rng = new KRng(4242);
+        string dir = Path.Combine(Path.GetTempPath(), appName + "-sfx-v1");
+        if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); }
+        Sfx.sTick = Sfx.Make(dir, "tick", Sfx.Blip(1650, 0.045, 0.5));
+        Sfx.sButton = Sfx.Make(dir, "button", Sfx.Blip(900, 0.06, 0.45));
+        Sfx.sDeal = Sfx.Make(dir, "deal", Sfx.Swish(0.09));
+        Sfx.sStamp = Sfx.Make(dir, "stamp", Sfx.Thump(0.42));
+        Sfx.sCoin = Sfx.Make(dir, "coin", Sfx.Ding(1568, 2093, 0.35));
+        Sfx.sMult = Sfx.Make(dir, "mult", Sfx.Ding(988, 1480, 0.28));
+        Sfx.sTotal = Sfx.Make(dir, "total", Sfx.Chord(new double[] { 523.25, 659.25, 783.99, 1046.5 }, 0.9, 0.05));
+        Sfx.sWin = Sfx.Make(dir, "win", Sfx.Chord(new double[] { 392, 523.25, 659.25, 783.99, 1046.5, 1318.5 }, 1.8, 0.09));
+        Sfx.sLose = Sfx.Make(dir, "lose", Sfx.Chord(new double[] { 392, 349.2, 311.1, 261.6 }, 1.6, 0.22));
+        Sfx.sBomb = Sfx.Make(dir, "bomb", Sfx.Boom(0.9));
+        // 五声音阶拨弦：计分逐步升高
+        double[] scale = new double[] { 293.66, 329.63, 369.99, 440.0, 493.88, 587.33, 659.25, 739.99, 880.0, 987.77, 1174.66, 1318.51, 1479.98, 1760.0 };
+        Sfx.notes = new List<AudioClip>();
+        for (int i = 0; i < scale.Length; i = i + 1) {
+            Sfx.notes.Add(Sfx.Make(dir, "n" + Convert.ToString(i), Sfx.Pluck(scale[i], 0.5, 0.5)));
+        }
+        Sfx.music = Sfx.Make(dir, "music", Sfx.Music());
+        Sfx.ok = true;
+    }
+
+    static AudioClip Make(string dir, string name, float[] pcm) {
+        string path = Path.Combine(dir, name + ".wav");
+        File.WriteAllBytes(path, Sfx.Wav(pcm));
+        return AudioClip.LoadWav(path);
+    }
+
+    static void P(AudioClip c, double gain) {
+        if (!Sfx.ok || c == null || !c.IsValid()) { return; }
+        c.Play(gain * Sfx.sfxGain, 0);
+    }
+    public static void Tick() { Sfx.P(Sfx.sTick, 0.5); }
+    public static void Button() { Sfx.P(Sfx.sButton, 0.5); }
+    public static void Deal() { Sfx.P(Sfx.sDeal, 0.55); }
+    public static void Stamp() { Sfx.P(Sfx.sStamp, 1.0); }
+    public static void Coin() { Sfx.P(Sfx.sCoin, 0.5); }
+    public static void Mult() { Sfx.P(Sfx.sMult, 0.45); }
+    public static void Total() { Sfx.P(Sfx.sTotal, 0.6); }
+    public static void Win() { Sfx.P(Sfx.sWin, 0.7); }
+    public static void Lose() { Sfx.P(Sfx.sLose, 0.7); }
+    public static void Bomb() { Sfx.P(Sfx.sBomb, 0.9); }
+    public static void Note(int step) {
+        if (!Sfx.ok) { return; }
+        int i = step;
+        if (i < 0) { i = 0; }
+        if (i >= Sfx.notes.Count) { i = Sfx.notes.Count - 1; }
+        Sfx.P(Sfx.notes[i], 0.55);
+    }
+    public static void StartMusic() {
+        if (!Sfx.ok || Sfx.musicVoice != null) { return; }
+        Sfx.musicVoice = Sfx.music.PlayLooping(Sfx.musicGain);
+    }
+    public static bool ToggleMute() {
+        Sfx.muted = !Sfx.muted;
+        if (Sfx.ok) { Audio.SetVolume(Sfx.muted ? 0.0 : 1.0); }
+        return Sfx.muted;
+    }
+    public static bool Muted() { return Sfx.muted; }
+
+    // ---------- 合成 ----------
+    static float[] Buf(double sec) { return new float[(int)(sec * Rate)]; }
+
+    static float[] Blip(double f, double sec, double amp) {
+        float[] b = Sfx.Buf(sec);
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double env = Math.Exp(-t * 70);
+            b[i] = (float)(Math.Sin(2 * Math.PI * f * t) * env * amp);
+        }
+        return b;
+    }
+    static float[] Swish(double sec) {
+        float[] b = Sfx.Buf(sec);
+        double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double n = Sfx.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * 0.35;
+            double env = Math.Sin(Math.PI * t / sec);
+            b[i] = (float)((n - lp) * env * 0.5);
+        }
+        return b;
+    }
+    static float[] Thump(double sec) {
+        float[] b = Sfx.Buf(sec);
+        double lp = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double f = 140 * Math.Exp(-t * 9) + 48;
+            double body = Math.Sin(2 * Math.PI * f * t) * Math.Exp(-t * 11);
+            double n = Sfx.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * 0.12;
+            double crack = lp * Math.Exp(-t * 30) * 1.6;
+            b[i] = (float)Sfx.Tanh((body * 0.9 + crack) * 1.6) * 0.8f;
+        }
+        return b;
+    }
+    static float[] Boom(double sec) {
+        float[] b = Sfx.Buf(sec);
+        double lp = 0;
+        double lp2 = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double n = Sfx.rng.Unit() * 2 - 1;
+            lp = lp + (n - lp) * (0.06 + 0.3 * Math.Exp(-t * 12));
+            lp2 = lp2 + (lp - lp2) * 0.3;
+            double sub = Math.Sin(2 * Math.PI * (60 * Math.Exp(-t * 3) + 30) * t) * Math.Exp(-t * 5);
+            b[i] = (float)Sfx.Tanh((lp2 * 3.2 * Math.Exp(-t * 4) + sub * 0.9) * 1.4) * 0.85f;
+        }
+        return b;
+    }
+    static float[] Ding(double f1, double f2, double sec) {
+        float[] b = Sfx.Buf(sec);
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double t = (double)i / Rate;
+            double e1 = Math.Exp(-t * 14);
+            double t2 = t - 0.07;
+            double s = Math.Sin(2 * Math.PI * f1 * t) * e1;
+            if (t2 > 0) { s = s + Math.Sin(2 * Math.PI * f2 * t2) * Math.Exp(-t2 * 10); }
+            b[i] = (float)(s * 0.45);
+        }
+        return b;
+    }
+    static float[] Chord(double[] fs, double sec, double stagger) {
+        float[] b = Sfx.Buf(sec);
+        for (int k = 0; k < fs.Length; k = k + 1) {
+            float[] p = Sfx.Pluck(fs[k], sec, 0.42);
+            int off = (int)(stagger * k * Rate);
+            for (int i = 0; i + off < b.Length && i < p.Length; i = i + 1) { b[i + off] = b[i + off] + p[i] * 0.55f; }
+        }
+        return b;
+    }
+    // Karplus-Strong 拨弦（似古筝）
+    static float[] Pluck(double f, double sec, double amp) {
+        float[] b = Sfx.Buf(sec);
+        int n = (int)(Rate / f);
+        if (n < 2) { n = 2; }
+        double[] ring = new double[n];
+        for (int i = 0; i < n; i = i + 1) { ring[i] = Sfx.rng.Unit() * 2 - 1; }
+        int idx = 0;
+        double prev = 0;
+        for (int i = 0; i < b.Length; i = i + 1) {
+            double cur = ring[idx];
+            int nx = idx + 1;
+            if (nx >= n) { nx = 0; }
+            double v = 0.5 * (cur + ring[nx]) * 0.996;
+            ring[idx] = v;
+            idx = nx;
+            double outv = cur * 0.7 + prev * 0.3;
+            prev = cur;
+            double t = (double)i / Rate;
+            double attack = t < 0.004 ? t / 0.004 : 1.0;
+            b[i] = (float)(outv * amp * attack);
+        }
+        return b;
+    }
+
+    // 配乐：五声音阶的慢板古筝循环 + 低音
+    static float[] Music() {
+        double bpm = 76;
+        double beat = 60.0 / bpm;
+        int bars = 8;
+        double sec = bars * 4 * beat;
+        float[] b = Sfx.Buf(sec);
+        double[] scale = new double[] { 146.83, 164.81, 185.0, 220.0, 246.94, 293.66, 329.63, 369.99, 440.0, 493.88, 587.33 };
+        int[] bass = new int[] { 0, 0, 3, 3, 4, 4, 0, 2 };
+        int[] mel = new int[] {
+            5, -1, 7, 8, 7, -1, 5, 6,
+            8, -1, 9, 8, 7, -1, -1, -1,
+            6, -1, 7, 6, 5, -1, 3, 4,
+            5, -1, -1, 4, 3, -1, -1, -1,
+            8, -1, 9, 10, 9, -1, 8, 7,
+            8, -1, 7, 6, 5, -1, 6, -1,
+            7, -1, 6, 5, 4, -1, 3, 2,
+            3, -1, 4, -1, 5, -1, -1, -1 };
+        for (int bar = 0; bar < bars; bar = bar + 1) {
+            double t0 = bar * 4 * beat;
+            float[] low = Sfx.Pluck(scale[bass[bar]] / 2, 4 * beat, 0.5);
+            Sfx.Mix(b, low, t0, 0.55);
+            float[] fifth = Sfx.Pluck(scale[bass[bar] + 4 > 10 ? 10 : bass[bar] + 4] / 2, 3 * beat, 0.3);
+            Sfx.Mix(b, fifth, t0 + 2 * beat, 0.4);
+            for (int s = 0; s < 8; s = s + 1) {
+                int m = mel[bar * 8 + s];
+                if (m < 0) { continue; }
+                double tt = t0 + s * beat / 2;
+                float[] p = Sfx.Pluck(scale[m], 1.6, 0.42);
+                Sfx.Mix(b, p, tt, 0.5);
+                // 轻微回声
+                Sfx.Mix(b, p, tt + beat * 0.75, 0.16);
+            }
+        }
+        // 首尾淡接
+        int fade = Rate / 20;
+        for (int i = 0; i < fade; i = i + 1) {
+            double g = (double)i / fade;
+            b[i] = (float)(b[i] * g);
+            b[b.Length - 1 - i] = (float)(b[b.Length - 1 - i] * g);
+        }
+        return b;
+    }
+    static void Mix(float[] dst, float[] src, double at, double gain) {
+        int off = (int)(at * Rate);
+        for (int i = 0; i < src.Length; i = i + 1) {
+            int j = off + i;
+            if (j >= dst.Length) { j = j - dst.Length; }   // 循环回绕，保证无缝
+            if (j < 0 || j >= dst.Length) { continue; }
+            dst[j] = dst[j] + (float)(src[i] * gain);
+        }
+    }
+
+    static double Tanh(double x) {
+        if (x > 9) { return 1; }
+        if (x < -9) { return -1; }
+        double e = Math.Exp(2 * x);
+        return (e - 1) / (e + 1);
+    }
+
+    static byte[] Wav(float[] pcm) {
+        int n = pcm.Length;
+        byte[] d = new byte[44 + n * 2];
+        Sfx.Str(d, 0, "RIFF");
+        Sfx.I32(d, 4, 36 + n * 2);
+        Sfx.Str(d, 8, "WAVE");
+        Sfx.Str(d, 12, "fmt ");
+        Sfx.I32(d, 16, 16);
+        Sfx.I16(d, 20, 1);
+        Sfx.I16(d, 22, 1);
+        Sfx.I32(d, 24, Rate);
+        Sfx.I32(d, 28, Rate * 2);
+        Sfx.I16(d, 32, 2);
+        Sfx.I16(d, 34, 16);
+        Sfx.Str(d, 36, "data");
+        Sfx.I32(d, 40, n * 2);
+        for (int i = 0; i < n; i = i + 1) {
+            double v = pcm[i];
+            if (v > 1) { v = 1; }
+            if (v < -1) { v = -1; }
+            int s = (int)(v * 32000);
+            d[44 + i * 2] = (byte)(s & 255);
+            d[45 + i * 2] = (byte)((s >> 8) & 255);
+        }
+        return d;
+    }
+    static void Str(byte[] d, int at, string s) { for (int i = 0; i < 4; i = i + 1) { d[at + i] = (byte)s[i]; } }
+    static void I32(byte[] d, int at, int v) {
+        d[at] = (byte)(v & 255); d[at + 1] = (byte)((v >> 8) & 255);
+        d[at + 2] = (byte)((v >> 16) & 255); d[at + 3] = (byte)((v >> 24) & 255);
+    }
+    static void I16(byte[] d, int at, int v) { d[at] = (byte)(v & 255); d[at + 1] = (byte)((v >> 8) & 255); }
+}

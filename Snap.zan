@@ -1,0 +1,31 @@
+using System;
+using Gui;
+using Game.Kit;
+
+namespace Kit;
+
+// 截图：
+//  Window(path)    —— 截当前窗口（macOS 出图上下颠倒，sips -f vertical 翻正；屏幕锁定/休眠时是空白）
+//  BeginOff/EndOff —— 离屏渲染一帧到 ZPX1 原始像素文件（tools/mac/zpx2png.py 转 PNG），不依赖窗口可见
+public class Snap {
+    [DllImport("zan_gui")]
+    static extern void zan_gui_window_snapshot(nint hwnd, string path);
+    public static void Window(string path) { zan_gui_window_snapshot(0, path); }
+
+    static Canvas off;
+    static int sS; static int sX; static int sY; static int sW; static int sH;
+
+    public static bool Offscreen() { return Environment.GetEnvironmentVariable("KIT_OFFSCREEN") == "1"; }
+
+    public static Canvas BeginOff(int w, int h) {
+        if (Snap.off == null) { Snap.off = new Canvas(w, h); }
+        Snap.sS = CDraw.vpS; Snap.sX = CDraw.vpX; Snap.sY = CDraw.vpY; Snap.sW = CDraw.stageW; Snap.sH = CDraw.stageH;
+        CDraw.vpS = 65536; CDraw.vpX = 0; CDraw.vpY = 0; CDraw.stageW = w; CDraw.stageH = h;
+        Snap.off.Clear(0xFF000000);
+        return Snap.off;
+    }
+    public static void EndOff(string path, int w, int h) {
+        Snap.off.WritePixels(path, 0, 0, w, h);
+        CDraw.vpS = Snap.sS; CDraw.vpX = Snap.sX; CDraw.vpY = Snap.sY; CDraw.stageW = Snap.sW; CDraw.stageH = Snap.sH;
+    }
+}

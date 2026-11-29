@@ -1,0 +1,48 @@
+using System;
+using Gui;
+
+namespace Kit;
+
+// 窗口/全屏：包一层 common/platform 的 Display（macOS 原生全屏已实测；Windows/Linux 代码已通过交叉类型检查）。
+// 所有游戏的 build.sh 都要带上 ../common/platform/src。
+//   KitWin.Init(host, "goldminer");   // Start 里调用：恢复上次的全屏状态
+//   KitWin.Toggle();                  // 设置页按钮 / F11
+//   KitWin.Update();                  // Update 里每帧调用（跟踪用户用绿灯按钮切换的状态）
+//   KitWin.IsFull()
+public class KitWin {
+    static GuiHost host;
+    static Store store;
+    static int mode;
+
+    public static void Init(GuiHost h, string app) {
+        KitWin.host = h;
+        KitWin.store = new Store(app, "window");
+        int want = KitWin.store.GetInt("fullscreen", 0);
+        if (h != null && want == 1 && Environment.GetEnvironmentVariable("KIT_OFFSCREEN") != "1") {
+            KitWin.mode = Platform.Display.SetMode(h, Platform.Display.Borderless);
+        }
+    }
+    public static void Toggle() {
+        if (KitWin.host == null) { return; }
+        KitWin.mode = Platform.Display.Toggle(KitWin.host);
+        KitWin.Save();
+    }
+    public static void Update() {
+        if (KitWin.host == null) { return; }
+        Platform.Display.Update(KitWin.host);
+    }
+    public static bool IsFull() {
+        if (KitWin.host == null) { return false; }
+        return Platform.Display.IsFullscreen(KitWin.host);
+    }
+    static void Save() {
+        if (KitWin.store == null) { return; }
+        KitWin.store.SetInt("fullscreen", KitWin.IsFull() ? 1 : 0);
+        KitWin.store.Save();
+    }
+    // F11 / Cmd+Ctrl+F 统一入口：Event 里调用，处理了返回 true
+    public static bool Key(int kind, int code) {
+        if (kind == 4 && code == 122) { KitWin.Toggle(); return true; }
+        return false;
+    }
+}

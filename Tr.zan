@@ -1,0 +1,178 @@
+using System;
+using System.Collections.Generic;
+
+namespace Kit;
+
+// 多语言：源语言是简体中文，写在代码里；其他语言由各游戏的 lang/<code>.json 经 tools/gen_lang.py 生成 LangData.zan 注册进来。
+//
+//   启动：LangData.Register();  Tr.Init("goldminer");      // 读上次选的语言；首次启动 Tr.NeedsPick() 为 true
+//   取词：Tr.T("menu.start", "开始游戏")                   // 当前语言缺这个键 → 回退到中文原文
+//   格式：Tr.F("hud.gold", "金币 {0}", Convert.ToString(g))  // {0} {1} {2} 位置占位
+//   排版：Tr.Fit(s, maxW, 22, 12)                          // 返回能放进 maxW 的字号（外文通常更长）
+//   选择：Tr.Picker(x, y, w, h)                            // 画语言网格，点了就切换并保存，返回是否切换
+//
+// 环境变量 KIT_LANG=<code> 强制语言（截图巡演用），不写入存档。
+public class Tr {
+    public static string[] Codes = new string[] {
+        "zh-Hans", "zh-Hant", "en", "ja", "ko", "ru", "es", "pt-BR",
+        "de", "fr", "it", "pl", "tr", "vi", "th", "id" };
+    public static string[] Names = new string[] {
+        "简体中文", "繁體中文", "English", "日本語", "한국어", "Русский", "Español", "Português (BR)",
+        "Deutsch", "Français", "Italiano", "Polski", "Türkçe", "Tiếng Việt", "ไทย", "Bahasa Indonesia" };
+
+    static Dictionary<string, Dictionary<string, string>> packs = new Dictionary<string, Dictionary<string, string>>();
+    static Dictionary<string, string> cur;
+    static string code = "zh-Hans";
+    static Store store;
+    static bool picked;
+    public static List<string> missing = new List<string>();
+    public static bool trackMissing;
+
+    // 由生成的 LangData.zan 调用。data：条目以 '\n' 分隔，键值以 '\t' 分隔；值里的换行写作 "\\n"。
+    public static void Add(string lang, string data) {
+        Dictionary<string, string> d;
+        if (Tr.packs.ContainsKey(lang)) { d = Tr.packs[lang]; } else { d = new Dictionary<string, string>(); Tr.packs[lang] = d; }
+        List<string> lines = data.Split('\n');
+        for (int i = 0; i < lines.Count; i = i + 1) {
+            string ln = lines[i];
+            int tab = ln.IndexOf('\t');
+            if (tab <= 0) { continue; }
+            string k = ln.Substring(0, tab);
+            string v = ln.Substring(tab + 1).Replace("\\n", "\n");
+            d[k] = v;
+        }
+    }
+
+    public static void Init(string app) {
+        Tr.store = new Store(app, "lang");
+        string saved = Tr.store.Get("lang", "");
+        Tr.picked = saved != "";
+        string env = Environment.GetEnvironmentVariable("KIT_LANG");
+        if (env != null && env != "") { Tr.Apply(env); Tr.picked = true; Tr.trackMissing = true; return; }
+        Tr.Apply(saved == "" ? Tr.SystemDefault() : saved);
+    }
+
+    // 首次启动的默认语言：跟随系统语言（common/platform 的 Loc.SystemLanguage），没有对应语言包则简体中文
+    public static string SystemDefault() {
+        List<string> avail = new List<string>();
+        for (int i = 0; i < Tr.Codes.Length; i = i + 1) { if (Tr.HasPack(Tr.Codes[i])) { avail.Add(Tr.Codes[i]); } }
+        string m = Platform.Loc.Match(Platform.Loc.SystemLanguage(), avail);
+        return m == null || m == "" ? "zh-Hans" : m;
+    }
+
+    static void Apply(string c) {
+        Tr.code = Tr.Index(c) >= 0 ? c : "zh-Hans";
+        Tr.cur = Tr.packs.ContainsKey(Tr.code) ? Tr.packs[Tr.code] : null;
+    }
+
+    public static void Set(string c) {
+        Tr.Apply(c);
+        Tr.picked = true;
+        if (Tr.store != null) { Tr.store.Set("lang", Tr.code); Tr.store.Save(); }
+    }
+
+    public static string Code() { return Tr.code; }
+    public static bool NeedsPick() { return !Tr.picked; }
+    public static bool IsZh() { return Tr.code == "zh-Hans"; }
+    // 中日韩泰：不按空格断行，按字断行
+    public static bool CharWrap() { return Tr.code == "zh-Hans" || Tr.code == "zh-Hant" || Tr.code == "ja" || Tr.code == "ko" || Tr.code == "th"; }
+    public static int Index(string c) {
+        for (int i = 0; i < Tr.Codes.Length; i = i + 1) { if (Tr.Codes[i] == c) { return i; } }
+        return -1;
+    }
+    public static string Name(string c) { int i = Tr.Index(c); return i < 0 ? c : Tr.Names[i]; }
+    public static bool HasPack(string c) { return c == "zh-Hans" || Tr.packs.ContainsKey(c); }
+
+    public static string T(string key, string zh) {
+        if (Tr.cur == null) { return zh; }
+        if (Tr.cur.ContainsKey(key)) { return Tr.cur[key]; }
+        if (Tr.trackMissing && !Tr.missing.Contains(key)) { Tr.missing.Add(key); Console.WriteLine("[lang] missing " + Tr.code + " " + key); }
+        return zh;
+    }
+
+    public static string F(string key, string zh, string a0) { return Tr.Fmt(Tr.T(key, zh), a0, null, null); }
+    public static string F(string key, string zh, string a0, string a1) { return Tr.Fmt(Tr.T(key, zh), a0, a1, null); }
+    public static string F(string key, string zh, string a0, string a1, string a2) { return Tr.Fmt(Tr.T(key, zh), a0, a1, a2); }
+    static string Fmt(string s, string a0, string a1, string a2) {
+        if (a0 != null) { s = s.Replace("{0}", a0); }
+        if (a1 != null) { s = s.Replace("{1}", a1); }
+        if (a2 != null) { s = s.Replace("{2}", a2); }
+        return s;
+    }
+
+    // 能放进 maxW 的最大字号（不小于 minSize）
+    public static double Fit(string s, double maxW, double size, double minSize) {
+        double sz = size;
+        while (sz > minSize && G.Measure(s, sz) > maxW) { sz = sz - 1; }
+        return sz;
+    }
+
+    // 按语言断行：中日韩泰按字，其他按空格（单词过长再按字）。返回行列表。
+    public static List<string> Wrap(string s, double maxW, double size) {
+        List<string> out1 = new List<string>();
+        List<string> paras = s.Split('\n');
+        for (int p = 0; p < paras.Count; p = p + 1) {
+            string para = paras[p];
+            if (Tr.CharWrap()) {
+                List<string> chars = Txt.Chars(para);
+                string line = "";
+                for (int i = 0; i < chars.Count; i = i + 1) {
+                    string trial = line + chars[i];
+                    if (line != "" && G.Measure(trial, size) > maxW) { out1.Add(line); line = chars[i]; } else { line = trial; }
+                }
+                out1.Add(line);
+            } else {
+                List<string> words = para.Split(' ');
+                string line = "";
+                for (int i = 0; i < words.Count; i = i + 1) {
+                    string w = words[i];
+                    string trial = line == "" ? w : line + " " + w;
+                    if (line != "" && G.Measure(trial, size) > maxW) { out1.Add(line); line = w; } else { line = trial; }
+                }
+                out1.Add(line);
+            }
+        }
+        return out1;
+    }
+
+    // 按语言断行画多行文字，返回下一行的 y
+    public static double TextWrap(double x, double y, double maxW, string s, int col, double size, double lineH) {
+        List<string> ls = Tr.Wrap(s, maxW, size);
+        double yy = y;
+        for (int i = 0; i < ls.Count; i = i + 1) { G.Text(x, yy, ls[i], col, size, false); yy = yy + lineH; }
+        return yy;
+    }
+
+    // 语言网格（4 列）。只列出有语言包的语言。点击即切换并保存；返回本帧是否切换。
+    public static bool Picker(double x, double y, double w, double h) {
+        List<int> idx = new List<int>();
+        for (int i = 0; i < Tr.Codes.Length; i = i + 1) { if (Tr.HasPack(Tr.Codes[i])) { idx.Add(i); } }
+        int cols = 4;
+        int rows = (idx.Count + cols - 1) / cols;
+        double gap = 10;
+        double cw = (w - gap * (cols - 1)) / cols;
+        double ch = Math.Min(54, (h - gap * (rows - 1)) / Math.Max(1, rows));
+        bool changed = false;
+        for (int k = 0; k < idx.Count; k = k + 1) {
+            int i = idx[k];
+            double bx = x + (k % cols) * (cw + gap);
+            double by = y + (k / cols) * (ch + gap);
+            bool on = Tr.Codes[i] == Tr.code;
+            bool hov = Ui.Hit(bx, by, cw, ch);
+            G.Shadow(bx, by, cw, ch, 10, 8, 0x60000000);
+            G.RRect(bx, by, cw, ch, 10, on ? 0xFFE2B85C : (hov ? 0xFF3C4250 : 0xFF2A2E38));
+            G.RStroke(bx, by, cw, ch, 10, on ? 0xFFFFF0C0 : 0x40FFFFFF, 1.5);
+            double fs = Tr.Fit(Tr.Names[i], cw - 16, 18, 11);
+            G.TextC(bx + cw / 2, by + ch / 2, Tr.Names[i], on ? 0xFF201810 : 0xFFF0F0F0, fs, on);
+            if (hov && Ui.clicked) { Ui.clicked = false; Tr.Set(Tr.Codes[i]); changed = true; Sfx.Button(); }
+        }
+        return changed;
+    }
+
+    // 运行时缺失键（KIT_LANG 巡演时记录），巡演结束可写出来检查
+    public static string MissingReport() {
+        string s = "";
+        for (int i = 0; i < Tr.missing.Count; i = i + 1) { s = s + Tr.missing[i] + "\n"; }
+        return s;
+    }
+}

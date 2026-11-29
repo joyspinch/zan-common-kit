@@ -1,0 +1,232 @@
+using System;
+using System.Collections.Generic;
+
+namespace Kit;
+
+// 通用 UI 美术：漆面板、按钮、铜钱、印章、工具提示、文字按钮。
+// 即时模式：Ui.Begin(mx, my, clicked) 每帧开头调用，按钮在绘制时消费点击。
+public class Ui {
+    public static double mx;
+    public static double my;
+    public static bool clicked;
+    public static bool rclicked;
+    public static string tipTitle;
+    public static string tipBody;
+    public static double tipX;
+    public static double tipY;
+    public static double time;
+
+    public static void Begin(double mouseX, double mouseY, bool click, bool rclick, double t) {
+        Ui.mx = mouseX; Ui.my = mouseY; Ui.clicked = click; Ui.rclicked = rclick;
+        Ui.tipTitle = null; Ui.time = t;
+    }
+    public static bool Hit(double x, double y, double w, double h) {
+        return Ui.mx >= x && Ui.mx < x + w && Ui.my >= y && Ui.my < y + h;
+    }
+    // 在区域内点击则消费并返回 true
+    public static bool Click(double x, double y, double w, double h) {
+        if (Ui.clicked && Ui.Hit(x, y, w, h)) { Ui.clicked = false; return true; }
+        return false;
+    }
+
+    public static void Panel(double x, double y, double w, double h, double r) {
+        G.Shadow(x, y + 4, w, h, r, 18, 0xA0000000);
+        G.RGrad(x, y, w, h, r, 0xFF3F1518, 0xFF250B0D);
+        G.RStroke(x, y, w, h, r, 0xFF7A5427, 2);
+        G.RStroke(x + 4, y + 4, w - 8, h - 8, r - 3, 0x40E2B85C, 1);
+    }
+    public static void Inset(double x, double y, double w, double h, double r, int col) {
+        G.RRect(x, y, w, h, r, col);
+        G.RStroke(x, y, w, h, r, 0x40000000, 1.5);
+    }
+
+    public static void ButtonArt(double x, double y, double w, double h, string label, int col, bool enabled, bool hover, double fontSize) {
+        double lift = enabled && hover ? 2 : 0;
+        int top = enabled ? col : 0xFF5A5050;
+        int bot = G.Lerp(top, 0xFF000000, 0.35);
+        int edge = G.Lerp(top, 0xFF000000, 0.55);
+        double py = y - lift;
+        double r = Math.Min(12, h * 0.3);
+        G.Shadow(x, y + 5, w, h, r, 10, 0x80000000);
+        G.RRect(x, y + 5, w, h, r, edge);
+        G.RGrad(x, py, w, h, r, hover && enabled ? G.Lerp(top, 0xFFFFFFFF, 0.12) : top, bot);
+        G.RStroke(x + 2, py + 2, w - 4, h - 4, r - 2, 0x40FFFFFF, 1);
+        int tc = enabled ? 0xFFFFF4DC : 0xFFA89A90;
+        G.TextC(x + w / 2 + 1, py + h / 2 + 2, label, 0x60000000, fontSize, true);
+        G.TextC(x + w / 2, py + h / 2, label, tc, fontSize, true);
+    }
+    public static bool Button(double x, double y, double w, double h, string label, int col, bool enabled, double fontSize) {
+        bool hov = enabled && Ui.Hit(x, y, w, h);
+        Ui.ButtonArt(x, y, w, h, label, col, enabled, hov, fontSize);
+        if (hov && Ui.clicked) {
+            Ui.clicked = false;
+            Sfx.Button();
+            return true;
+        }
+        return false;
+    }
+
+    public static void Coin(double cx, double cy, double r) {
+        G.Circle(cx, cy + r * 0.12, r, 0xFF7A5512);
+        G.Circle(cx, cy, r, 0xFFE9B949);
+        G.Ring(cx, cy, r * 0.82, 0xFFB98A22, Math.Max(1, r * 0.1));
+        G.Rect(cx - r * 0.28, cy - r * 0.28, r * 0.56, r * 0.56, 0xFF7A5512);
+    }
+
+    public static void Seal(double cx, double cy, double size, double alpha, string text) {
+        int red = G.A(0xFFD3261E, alpha);
+        G.RRect(cx - size / 2, cy - size / 2, size, size, size * 0.08, red);
+        G.RStroke(cx - size / 2 + size * 0.07, cy - size / 2 + size * 0.07, size * 0.86, size * 0.86, size * 0.05, G.A(0xFFFFE9D6, alpha), size * 0.035);
+        List<string> ch = Txt.Chars(text);
+        int fg = G.A(0xFFFFEFE0, alpha);
+        if (ch.Count == 2) {
+            G.TextC(cx, cy - size * 0.2, ch[0], fg, size * 0.36, true);
+            G.TextC(cx, cy + size * 0.2, ch[1], fg, size * 0.36, true);
+        } else if (ch.Count == 4) {
+            G.TextC(cx - size * 0.2, cy - size * 0.2, ch[0], fg, size * 0.3, true);
+            G.TextC(cx + size * 0.2, cy - size * 0.2, ch[1], fg, size * 0.3, true);
+            G.TextC(cx - size * 0.2, cy + size * 0.2, ch[2], fg, size * 0.3, true);
+            G.TextC(cx + size * 0.2, cy + size * 0.2, ch[3], fg, size * 0.3, true);
+        } else {
+            G.TextC(cx, cy, text, fg, size * 0.3, true);
+        }
+    }
+    // 旋转盖印（scale>1 为落印前）
+    public static void SealStamp(double cx, double cy, double size, double t, double angle, string text) {
+        double sc = t < 0.18 ? 2.6 - 1.6 * Ease.OutCubic(t / 0.18) : 1.0;
+        double a = t < 0.18 ? t / 0.18 : 1.0;
+        if (G.PushBox(cx, cy, size + 10, size + 10, sc, angle, a)) {
+            Ui.Seal((size + 10) / 2, (size + 10) / 2, size, 1, text);
+            G.PopBox();
+        }
+    }
+
+    // 头像徽章
+    public static void Medallion(double cx, double cy, double r, int col, string glyph) {
+        G.Shadow(cx - r, cy - r + 3, r * 2, r * 2, r, 10, 0x90000000);
+        G.Circle(cx, cy, r, G.Lerp(col, 0xFF000000, 0.3));
+        G.Circle(cx, cy - 1.5, r - 2, col);
+        G.Ring(cx, cy - 1.5, r - 6, 0x80FFE6A8, 1.5);
+        G.TextC(cx, cy - 1, glyph, 0xFFFFF1CF, r * 0.95, true);
+    }
+
+    public static void Tip(double x, double y, string title, string body) {
+        Ui.tipTitle = title; Ui.tipBody = body; Ui.tipX = x; Ui.tipY = y;
+    }
+    public static void DrawTip() {
+        if (Ui.tipTitle == null) { return; }
+        double w = 240;
+        double x = Math.Max(8, Math.Min(G.W - w - 8, Ui.tipX));
+        double lines = Math.Ceiling(G.Measure(Ui.tipBody, 15) / (w - 24)) + 1;
+        double h = 44 + lines * 20;
+        double y = Ui.tipY;
+        if (y + h > G.H - 8) { y = G.H - 8 - h; }
+        G.Shadow(x, y + 4, w, h, 10, 14, 0xC0000000);
+        G.RRect(x, y, w, h, 10, 0xF51A0B0C);
+        G.RStroke(x, y, w, h, 10, 0xFF9C7A3A, 1.5);
+        G.TextL(x + 12, y + 20, Ui.tipTitle, 0xFFFFE7A8, 18, true);
+        G.TextWrap(x + 12, y + 38, w - 24, Ui.tipBody, 0xFFF0E4CC, 15, 20);
+    }
+
+    // 顶部提示条
+    public static void Toast(double cx, double y, string text, double life) {
+        if (life <= 0 || text == null) { return; }
+        double a = Math.Min(1, life * 2);
+        double w = G.Measure(text, 18) + 48;
+        G.RRect(cx - w / 2, y, w, 38, 19, G.A(0xF01A0B0C, a));
+        G.RStroke(cx - w / 2, y, w, 38, 19, G.A(0xFFE2B85C, a), 1.2);
+        G.TextC(cx, y + 19, text, G.A(0xFFFFF1CF, a), 18, true);
+    }
+
+    // 全屏暗幕
+    public static void Dim(double a) { G.Rect(-G.ox, -G.oy, G.stageW, G.stageH, G.A(0xFF000000, a)); }
+}
+
+// 扑克牌美术（rank 0..12 = 3..2，13 小王，14 大王；suit 0♠ 1♥ 2♣ 3♦）
+public class PokerArt {
+    public const double CW = 92;
+    public const double CH = 128;
+    public const int Paper = 0xFFFBF5E6;
+    public const int Paper2 = 0xFFEFE3C8;
+    public const int Ink = 0xFF1F1A1C;
+    public const int Red = 0xFFC62F2B;
+
+    public static string RankName(int rank) {
+        if (rank <= 7) { return Convert.ToString(rank + 3); }
+        string[] t = new string[] { "J", "Q", "K", "A", "2", "小王", "大王" };
+        return t[rank - 8];
+    }
+    public static string SuitGlyph(int suit) {
+        string[] t = new string[] { "♠", "♥", "♣", "♦", "★" };
+        return t[suit];
+    }
+    public static bool IsRed(int rank, int suit) { return rank == 14 || (rank < 13 && (suit == 1 || suit == 3)); }
+
+    public static void Face(int rank, int suit, double x, double y, double s, double hl, bool shadow) {
+        double w = CW * s; double h = CH * s; double r = 9 * s;
+        if (shadow) { G.Shadow(x + 2 * s, y + 6 * s, w, h, r, 12 * s, 0x90000000); }
+        if (hl > 0) { G.Glow(x + w / 2, y + h / 2, w * 0.95, G.A(0xFFFFD36A, hl), 150); }
+        if (rank >= 13) {
+            PokerArt.Joker(rank == 14, x, y, s);
+        } else {
+            G.RGrad(x, y, w, h, r, Paper, Paper2);
+            int col = PokerArt.IsRed(rank, suit) ? Red : Ink;
+            G.RStroke(x + 4 * s, y + 4 * s, w - 8 * s, h - 8 * s, 6 * s, G.A(col, 0.22), 1.2 * s);
+            string rk = PokerArt.RankName(rank);
+            string su = PokerArt.SuitGlyph(suit);
+            double rs = rank == 7 ? 22 : 26;
+            G.TextC(x + 17 * s, y + 20 * s, rk, col, rs * s, true);
+            G.TextC(x + 17 * s, y + 41 * s, su, col, 16 * s, false);
+            G.TextC(x + w - 17 * s, y + h - 20 * s, rk, G.A(col, 0.75), (rs - 6) * s, true);
+            if (rank >= 8 && rank <= 10) {
+                string face = rank == 8 ? "侠" : (rank == 9 ? "姬" : "帝");
+                G.RRect(x + w / 2 - 25 * s, y + h / 2 - 27 * s, 50 * s, 54 * s, 6 * s, G.A(col, 0.1));
+                G.RStroke(x + w / 2 - 25 * s, y + h / 2 - 27 * s, 50 * s, 54 * s, 6 * s, G.A(col, 0.55), 1.6 * s);
+                G.TextC(x + w / 2, y + h / 2, face, col, 34 * s, true);
+            } else if (rank == 11) {
+                G.Ring(x + w / 2, y + h / 2 + 2 * s, 24 * s, G.A(col, 0.35), 1.5 * s);
+                G.TextC(x + w / 2, y + h / 2 + 2 * s, su, col, 44 * s, false);
+            } else {
+                G.TextC(x + w / 2, y + h / 2 + 4 * s, su, col, 42 * s, false);
+            }
+        }
+        G.RStroke(x, y, w, h, r, 0x50000000, 1);
+        if (hl >= 0.85) { G.RStroke(x - 2 * s, y - 2 * s, w + 4 * s, h + 4 * s, r + 2 * s, 0xFFFFD36A, 2.5 * s); }
+    }
+
+    static void Joker(bool big, double x, double y, double s) {
+        double w = CW * s; double h = CH * s; double r = 9 * s;
+        if (big) {
+            G.RGrad(x, y, w, h, r, 0xFFD8402F, 0xFF8E1A17);
+            G.Glow(x + w / 2, y + h * 0.42, w * 0.7, 0xFFFFC86B, 120);
+        } else {
+            G.RGrad(x, y, w, h, r, 0xFF2D3550, 0xFF121626);
+            G.Glow(x + w / 2, y + h * 0.42, w * 0.7, 0xFF7F9CFF, 90);
+        }
+        int ink = big ? 0xFFFFE2A0 : 0xFFDDE4FF;
+        G.RStroke(x + 4 * s, y + 4 * s, w - 8 * s, h - 8 * s, 6 * s, G.A(ink, 0.5), 1.2 * s);
+        G.TextC(x + 15 * s, y + 19 * s, big ? "大" : "小", ink, 17 * s, true);
+        G.TextC(x + w / 2, y + h / 2 + 4 * s, "王", 0x60000000, 54 * s, true);
+        G.TextC(x + w / 2 - 1.5 * s, y + h / 2 + 2 * s, "王", ink, 54 * s, true);
+        double cx = x + w / 2; double cy = y + h / 2 - 34 * s;
+        G.Line(cx - 14 * s, cy + 6 * s, cx - 10 * s, cy - 6 * s, ink, 2 * s);
+        G.Line(cx - 10 * s, cy - 6 * s, cx - 3 * s, cy + 2 * s, ink, 2 * s);
+        G.Line(cx - 3 * s, cy + 2 * s, cx, cy - 9 * s, ink, 2 * s);
+        G.Line(cx, cy - 9 * s, cx + 3 * s, cy + 2 * s, ink, 2 * s);
+        G.Line(cx + 3 * s, cy + 2 * s, cx + 10 * s, cy - 6 * s, ink, 2 * s);
+        G.Line(cx + 10 * s, cy - 6 * s, cx + 14 * s, cy + 6 * s, ink, 2 * s);
+        G.Line(cx - 14 * s, cy + 6 * s, cx + 14 * s, cy + 6 * s, ink, 2 * s);
+    }
+
+    public static void Back(double x, double y, double s, bool shadow) {
+        double w = CW * s; double h = CH * s; double r = 9 * s;
+        if (shadow) { G.Shadow(x + 2 * s, y + 6 * s, w, h, r, 12 * s, 0x90000000); }
+        G.RGrad(x, y, w, h, r, 0xFFB3262A, 0xFF6E1216);
+        G.RStroke(x + 5 * s, y + 5 * s, w - 10 * s, h - 10 * s, 6 * s, 0xC0E2B85C, 1.5 * s);
+        G.RStroke(x + 9 * s, y + 9 * s, w - 18 * s, h - 18 * s, 4 * s, 0x70E2B85C, 1 * s);
+        G.Circle(x + w / 2, y + h / 2, 20 * s, 0xFF8E1A17);
+        G.Ring(x + w / 2, y + h / 2, 20 * s, 0xFFE2B85C, 1.5 * s);
+        G.TextC(x + w / 2, y + h / 2, "福", 0xFFF3D27A, 22 * s, true);
+        G.RStroke(x, y, w, h, r, 0x60000000, 1);
+    }
+}

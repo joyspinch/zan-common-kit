@@ -1,0 +1,54 @@
+using System;
+using System.IO;
+using System.Collections.Generic;
+
+namespace Kit;
+
+// 简单键值存档：~/.<app>/<name>.txt（Windows 为 %APPDATA%\<app>）。
+public class Store {
+    string path;
+    List<string> keys;
+    List<string> vals;
+
+    public Store(string app, string name) {
+        string dir = Environment.GetEnvironmentVariable("APPDATA");
+        if (dir == null || dir == "") {
+            string home = Environment.GetEnvironmentVariable("HOME");
+            if (home == null || home == "") { home = Path.GetTempPath(); }
+            dir = Path.Combine(home, "." + app);
+        } else {
+            dir = Path.Combine(dir, app);
+        }
+        if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); }
+        this.path = Path.Combine(dir, name + ".txt");
+        this.keys = new List<string>();
+        this.vals = new List<string>();
+        if (File.Exists(this.path)) {
+            List<string> lines = File.ReadAllText(this.path).Split('\n');
+            for (int i = 0; i < lines.Count; i = i + 1) {
+                string ln = lines[i].Trim();
+                int eq = ln.IndexOf("=");
+                if (eq <= 0) { continue; }
+                this.keys.Add(ln.Substring(0, eq));
+                this.vals.Add(ln.Substring(eq + 1));
+            }
+        }
+    }
+    int Find(string k) { for (int i = 0; i < this.keys.Count; i = i + 1) { if (this.keys[i] == k) { return i; } } return -1; }
+    public string Get(string k, string def) { int i = this.Find(k); return i < 0 ? def : this.vals[i]; }
+    public int GetInt(string k, int def) {
+        int i = this.Find(k);
+        if (i < 0 || this.vals[i] == "") { return def; }
+        return Convert.ToInt32(this.vals[i]);
+    }
+    public void Set(string k, string v) {
+        int i = this.Find(k);
+        if (i < 0) { this.keys.Add(k); this.vals.Add(v); } else { this.vals[i] = v; }
+    }
+    public void SetInt(string k, int v) { this.Set(k, Convert.ToString(v)); }
+    public void Save() {
+        string s = "";
+        for (int i = 0; i < this.keys.Count; i = i + 1) { s = s + this.keys[i] + "=" + this.vals[i] + "\n"; }
+        File.WriteAllText(this.path, s);
+    }
+}
