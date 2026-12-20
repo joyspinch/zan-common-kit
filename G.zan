@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
-using Gui;
-using Game.Kit;
-
+using Zan.Gui;
+using Zan.Game.Kit;
 namespace Kit;
 
 // Zan 字符串按 UTF-8 字节索引：中文要按字符切分。

@@ -1,21 +1,20 @@
 using System;
-using Gui;
-using Game.Kit;
-
+using Zan.Gui;
+using Zan.Game.Kit;
 namespace Kit;
 
 // 截图：
-//  Window(path)    —— 截当前窗口（macOS 出图上下颠倒，sips -f vertical 翻正；屏幕锁定/休眠时是空白）
+//  Window(path)    —— 已停用（zan_gui 驱动已删除），保留签名以兼容旧调用
 //  BeginOff/EndOff —— 离屏渲染一帧到 ZPX1 原始像素文件（tools/mac/zpx2png.py 转 PNG），不依赖窗口可见
 public class Snap {
-    [DllImport("zan_gui")]
-    static extern void zan_gui_window_snapshot(nint hwnd, string path);
-    public static void Window(string path) { zan_gui_window_snapshot(0, path); }
+    // zan-lang 已物理删除 zan_gui 原生驱动（2026-12，改为纯 Zan 平台实现），窗口截图接口随之消失。
+    // 截图统一走离屏渲染：Offscreen() 恒为 true；Window() 只保留签名，打印提示后不做事。
+    public static void Window(string path) { Console.WriteLine("[snap] window snapshot unavailable, use offscreen: " + path); }
 
     static Canvas off;
     static int sS; static int sX; static int sY; static int sW; static int sH;
 
-    public static bool Offscreen() { return Environment.GetEnvironmentVariable("KIT_OFFSCREEN") == "1"; }
+    public static bool Offscreen() { return true; }
 
     public static Canvas BeginOff(int w, int h) {
         if (Snap.off == null) { Snap.off = new Canvas(w, h); }

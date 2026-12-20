@@ -1,6 +1,5 @@
 using System;
-using Gui;
-
+using Zan.Gui;
 namespace Kit;
 
 // 启动约定：默认用 CPU 光栅后端。

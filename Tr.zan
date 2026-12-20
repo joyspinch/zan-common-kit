@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Platform;
 
 namespace Kit;
 
@@ -56,7 +57,7 @@ public class Tr {
     public static string SystemDefault() {
         List<string> avail = new List<string>();
         for (int i = 0; i < Tr.Codes.Length; i = i + 1) { if (Tr.HasPack(Tr.Codes[i])) { avail.Add(Tr.Codes[i]); } }
-        string m = Platform.Loc.Match(Platform.Loc.SystemLanguage(), avail);
+        string m = Loc.Match(Loc.SystemLanguage(), avail);
         return m == null || m == "" ? "zh-Hans" : m;
     }
 
