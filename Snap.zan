@@ -24,7 +24,13 @@ public class Snap {
         return Snap.off;
     }
     public static void EndOff(string path, int w, int h) {
-        Snap.off.WritePixels(path, 0, 0, w, h);
-        CDraw.vpS = Snap.sS; CDraw.vpX = Snap.sX; CDraw.vpY = Snap.sY; CDraw.stageW = Snap.sW; CDraw.stageH = Snap.sH;
+        try {
+            if (Snap.off != null) { Snap.off.WritePixels(path, 0, 0, w, h); }
+        } finally {
+            CDraw.vpS = Snap.sS; CDraw.vpX = Snap.sX; CDraw.vpY = Snap.sY; CDraw.stageW = Snap.sW; CDraw.stageH = Snap.sH;
+        }
+    }
+    public static void Close() {
+        if (Snap.off != null) { Snap.off.Destroy(); Snap.off = null; }
     }
 }

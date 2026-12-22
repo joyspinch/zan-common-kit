@@ -19,12 +19,14 @@ public class Store {
         } else {
             dir = Path.Combine(dir, app);
         }
-        if (!Directory.Exists(dir)) { Directory.CreateDirectory(dir); }
+        if (!Directory.Exists(dir)) { Directory.CreateDirectoryRecursive(dir); }
         this.path = Path.Combine(dir, name + ".txt");
         this.keys = new List<string>();
         this.vals = new List<string>();
-        if (File.Exists(this.path)) {
-            List<string> lines = File.ReadAllText(this.path).Split('\n');
+        string p = this.path;
+        if (!File.Exists(p) && File.Exists(p + ".tmp")) { p = p + ".tmp"; }
+        if (File.Exists(p)) {
+            List<string> lines = File.ReadAllText(p).Split('\n');
             for (int i = 0; i < lines.Count; i = i + 1) {
                 string ln = lines[i].Trim();
                 int eq = ln.IndexOf("=");
@@ -49,6 +51,14 @@ public class Store {
     public void Save() {
         string s = "";
         for (int i = 0; i < this.keys.Count; i = i + 1) { s = s + this.keys[i] + "=" + this.vals[i] + "\n"; }
-        File.WriteAllText(this.path, s);
+        string tmp = this.path + ".tmp";
+        try {
+            File.WriteAllText(tmp, s);
+            try { File.Move(tmp, this.path); } catch (Exception e) { File.WriteAllText(this.path, s); }
+        } finally {
+            if (File.Exists(tmp)) {
+                try { File.Delete(tmp); } catch (Exception e) { }
+            }
+        }
     }
 }
